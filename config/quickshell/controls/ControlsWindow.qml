@@ -316,6 +316,7 @@ PopupWindow {
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.panelFontSize
                         font.bold: true
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                     }
 
@@ -326,6 +327,7 @@ PopupWindow {
                         color: Theme.textMuted
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.smallFontSize
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                     }
                 }

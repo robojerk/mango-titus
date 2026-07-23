@@ -14,21 +14,22 @@ Scope {
     property var categories: []
     property var filteredApps: []
 
-    function categoryLabel(category) {
-        const labels = {
-            "AudioVideo": "Media",
-            "Development": "Dev",
-            "Education": "Learn",
-            "Game": "Games",
-            "Graphics": "Graphics",
-            "Network": "Network",
-            "Office": "Office",
-            "Settings": "Settings",
-            "System": "System",
-            "Utility": "Tools"
-        };
+    // Hoisted once — delegates must not rebuild this map per row/keystroke.
+    readonly property var categoryLabels: ({
+        "AudioVideo": "Media",
+        "Development": "Dev",
+        "Education": "Learn",
+        "Game": "Games",
+        "Graphics": "Graphics",
+        "Network": "Network",
+        "Office": "Office",
+        "Settings": "Settings",
+        "System": "System",
+        "Utility": "Tools"
+    })
 
-        return labels[category] || category;
+    function categoryLabel(category) {
+        return root.categoryLabels[category] || category;
     }
 
     function primaryCategory(app) {

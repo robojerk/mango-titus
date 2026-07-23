@@ -46,11 +46,12 @@ Scope {
         return row.category === root.selectedCategory;
     })
 
-    // Cached status tallies — avoid O(n) rescans from every badge binding.
-    readonly property int errorCount: root.countStatus("error")
-    readonly property int warnCount: root.countStatus("warn")
-    readonly property int restrictedCount: root.countStatus("restricted")
-    readonly property int okCount: root.countStatus("ok")
+    // Single-pass tallies rebuilt when rows change — avoid O(n) per badge/chip binding.
+    property int errorCount: 0
+    property int warnCount: 0
+    property int restrictedCount: 0
+    property int okCount: 0
+    property var categoryIssueCounts: ({})
     readonly property string overallLabelText: {
         if (root.errorCount > 0) {
             return "Critical";
@@ -123,6 +124,7 @@ Scope {
         root.userRunning = false;
         root.systemRunning = false;
         root.rows = [];
+        root.rebuildTallies();
         root.coverageMessage = "Authorizing complete system scan...";
         root.repairMessage = "";
         root.repairError = "";
@@ -188,6 +190,41 @@ Scope {
             updated.push(record);
         }
         root.rows = updated;
+        root.rebuildTallies();
+    }
+
+    function rebuildTallies() {
+        let errors = 0;
+        let warns = 0;
+        let restricted = 0;
+        let ok = 0;
+        const byCat = {};
+        let overviewIssues = 0;
+
+        for (let i = 0; i < root.rows.length; i++) {
+            const row = root.rows[i];
+            if (row.status === "error") {
+                errors++;
+            } else if (row.status === "warn") {
+                warns++;
+            } else if (row.status === "restricted") {
+                restricted++;
+            } else if (row.status === "ok") {
+                ok++;
+            }
+
+            if (row.status === "error" || row.status === "warn" || row.status === "restricted") {
+                overviewIssues++;
+                byCat[row.category] = (byCat[row.category] || 0) + 1;
+            }
+        }
+
+        byCat["overview"] = overviewIssues;
+        root.errorCount = errors;
+        root.warnCount = warns;
+        root.restrictedCount = restricted;
+        root.okCount = ok;
+        root.categoryIssueCounts = byCat;
     }
 
     function markRestricted(summary, evidence) {
@@ -206,25 +243,23 @@ Scope {
     }
 
     function countStatus(status) {
-        let count = 0;
-        for (let i = 0; i < root.rows.length; i++) {
-            if (root.rows[i].status === status) {
-                count++;
-            }
+        if (status === "error") {
+            return root.errorCount;
         }
-        return count;
+        if (status === "warn") {
+            return root.warnCount;
+        }
+        if (status === "restricted") {
+            return root.restrictedCount;
+        }
+        if (status === "ok") {
+            return root.okCount;
+        }
+        return 0;
     }
 
     function categoryIssueCount(category) {
-        let count = 0;
-        for (let i = 0; i < root.rows.length; i++) {
-            const row = root.rows[i];
-            if ((category === "overview" || row.category === category)
-                    && (row.status === "error" || row.status === "warn" || row.status === "restricted")) {
-                count++;
-            }
-        }
-        return count;
+        return root.categoryIssueCounts[category] || 0;
     }
 
     function overallLabel() {

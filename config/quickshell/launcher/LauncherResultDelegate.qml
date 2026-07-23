@@ -90,22 +90,18 @@ Item {
 
             Text {
                 width: parent.width
-                text: {
+                readonly property string detailLine: {
                     const detail = root.modelData.generic.length > 0 ? root.modelData.generic : root.modelData.comment;
                     const category = root.launcherModel.categoryLabel(root.modelData.primaryCategory);
-
-                    if (detail.length > 0) {
-                        return detail + "  -  " + category;
-                    }
-
-                    return category;
+                    return detail.length > 0 ? (detail + "  -  " + category) : category;
                 }
+                text: detailLine
                 color: Theme.textMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.smallFontSize
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                visible: text.length > 0
+                visible: detailLine.length > 0
             }
         }
     }
