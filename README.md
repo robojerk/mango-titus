@@ -3,9 +3,9 @@
 
   # mango-titus
   ### dwm-titus–shaped desktop on [mangowm](https://github.com/mangowm/mango) for Wayland.
-
-  <img src="./screenshots/desktop.png" alt="mango-titus desktop" width="920"/>
 </div>
+
+![mango-titus desktop](./screenshots/desktop.png)
 
 ---
 
