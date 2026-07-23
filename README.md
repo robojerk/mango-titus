@@ -181,6 +181,3 @@ mango-titus-check-deps
 | `config/quickshell/` | Quickshell shell → `~/.config/mango-titus/quickshell/` |
 | `scripts/` | Session helpers (lock, wallpaper, screenshot, display, …) |
 | `scripts/helpers/` | Quickshell backends → `~/.local/share/mango-titus/scripts` (`mango-titus-*` on PATH) |
-| `research/` | Decisions and notes (not part of the shipped product) |
-
-Coexistence details: [`research/mango-titus-coexistence-plan.md`](research/mango-titus-coexistence-plan.md). Package decisions: [`research/packages.md`](research/packages.md).
