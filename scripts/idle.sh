@@ -34,11 +34,20 @@ if [[ -r $power_conf ]]; then
 	done <"$power_conf"
 fi
 
+# Replace any prior idle daemon for this user (policy reapply / session restart).
+if command -v pkill >/dev/null 2>&1; then
+	pkill -u "$(id -u)" -x swayidle 2>/dev/null || true
+	sleep 0.15 2>/dev/null || true
+fi
+
 args=(-w)
-if [[ $lock_enabled -eq 1 ]]; then
+if [[ $lock_enabled -eq 1 && -x $lock ]]; then
 	args+=(timeout "$lock_timeout" "$lock")
 fi
-args+=(before-sleep "$lock")
+# Always lock before sleep when a lock helper exists (suspend safety).
+if [[ -x $lock ]]; then
+	args+=(before-sleep "$lock")
+fi
 
 if [[ $dpms_enabled -eq 1 && -x $monitor_sleep ]]; then
 	args+=(

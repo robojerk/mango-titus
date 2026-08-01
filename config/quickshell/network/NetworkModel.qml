@@ -8,6 +8,7 @@ Scope {
     property bool visible: false
     property bool busy: false
     property bool editorAvailable: false
+    property bool wifiPasswordPromptVisible: false
     property int selectedIndex: 0
     property int selectedWifiIndex: -1
     property string statusText: qsTr("NET offline")
@@ -18,7 +19,7 @@ Scope {
     property var wifiNetworks: []
 
     readonly property var activeConnections: root.connections.filter(function(profile) {
-        return profile.active;
+        return profile.active && root.isSupportedProfile(profile.type);
     })
     readonly property var savedProfiles: root.connections.filter(function(profile) {
         return !profile.active && root.isSupportedProfile(profile.type);
@@ -40,10 +41,18 @@ Scope {
 
     function close() {
         root.visible = false;
+        root.wifiPasswordPromptVisible = false;
         root.selectedIndex = 0;
         root.selectedWifiIndex = -1;
         root.message = "";
         root.wifiPassword = "";
+    }
+
+    function cancelWifiPasswordPrompt() {
+        root.wifiPasswordPromptVisible = false;
+        root.selectedWifiIndex = -1;
+        root.wifiPassword = "";
+        root.message = "";
     }
 
     function toggle() {
@@ -171,7 +180,12 @@ Scope {
             return;
         }
 
+        if (root.selectedWifiIndex === index) {
+            return;
+        }
+
         root.selectedWifiIndex = index;
+        root.wifiPasswordPromptVisible = false;
         root.wifiPassword = "";
         root.message = "";
     }
@@ -188,17 +202,24 @@ Scope {
                     break;
                 }
             }
-            root.message = qsTr("Enter the Wi-Fi password for %1").arg(network.ssid);
+            root.wifiPasswordPromptVisible = true;
+            root.message = "";
             return;
         }
 
         const args = [network.device, network.bssid, network.ssid];
+        let pendingPassword = "";
         if (network.secured) {
-            args.push(root.wifiPassword);
+            args.push("--password-stdin");
+            args.push(network.security || "");
+            pendingPassword = root.wifiPassword;
         }
 
         root.busy = true;
+        root.wifiPasswordPromptVisible = false;
         root.message = qsTr("Connecting %1").arg(network.ssid);
+        actionProcess.pendingWifiPassword = pendingPassword;
+        actionProcess.stdinEnabled = pendingPassword.length > 0;
         actionProcess.command = Commands.networkHelperCommand("wifi-connect", args);
         actionProcess.running = true;
     }
@@ -277,16 +298,26 @@ Scope {
     Process {
         id: actionProcess
 
+        property string pendingWifiPassword: ""
+
         command: ["sh", "-c", "exit 0"]
         running: false
+        stdinEnabled: false
 
         onRunningChanged: {
-            if (!running) {
-                root.busy = false;
-                root.wifiPassword = "";
-                root.message = "";
-                root.refresh(false);
+            if (running) {
+                if (pendingWifiPassword.length > 0) {
+                    write(pendingWifiPassword + "\n");
+                    pendingWifiPassword = "";
+                }
+                return;
             }
+
+            root.busy = false;
+            root.wifiPassword = "";
+            root.message = "";
+            root.refresh(false);
+            stdinEnabled = false;
         }
     }
 

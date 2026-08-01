@@ -5,14 +5,14 @@ import qs.core
 
 pragma ComponentBehavior: Bound
 
-PopupWindow {
+ClickAwayPopup {
     id: root
 
     required property ControlsModel controlsModel
-    required property PanelWindow panelWindow
+    required property var panelWindow
 
-    readonly property int popupWidth: 360
-    readonly property int popupHeight: 560
+    readonly property int cardWidth: 360
+    readonly property int cardHeight: 560
     readonly property int edgeMargin: Theme.rowSpacing
     readonly property int contentSpacing: Theme.popupSpacing
     readonly property int rowSpacing: Theme.rowSpacing
@@ -22,14 +22,13 @@ PopupWindow {
     readonly property int muteButtonWidth: 84
     readonly property int outputDeviceRowHeight: 34
 
-    visible: controlsModel.visible
-    implicitWidth: popupWidth
-    implicitHeight: popupHeight
-    anchor.window: panelWindow
-    anchor.rect.x: Math.max(edgeMargin, panelWindow.width - popupWidth - edgeMargin)
-    anchor.rect.y: Theme.panelHeight
-    grabFocus: true
-    color: Theme.transparent
+    visible: panelWindow !== null && controlsModel.visible
+    targetWindow: panelWindow
+    popupWidth: cardWidth
+    popupHeight: cardHeight
+    popupX: panelWindow ? Math.max(edgeMargin, panelWindow.width - cardWidth - edgeMargin) : edgeMargin
+    popupY: Theme.panelHeight
+    onDismissed: controlsModel.close()
 
     onVisibleChanged: {
         if (visible) {

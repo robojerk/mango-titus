@@ -37,11 +37,30 @@ mkdir -p "$SCREENSHOT_DIR"
 
 ACTION="${1:-gui}"
 case "$ACTION" in
+daemon | restart-daemon)
+	# Tray StatusNotifier host lives in Quickshell; start Flameshot after env sync.
+	user_id=$(id -u)
+	if [[ "$ACTION" == restart-daemon ]]; then
+		pkill -u "$user_id" -x flameshot 2>/dev/null || true
+		sleep 0.2
+	elif pgrep -u "$user_id" -x flameshot >/dev/null 2>&1; then
+		exit 0
+	fi
+	# Prefer Wayland; Flameshot falls back when portals/Xwayland require it.
+	if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+		export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland;xcb}"
+	fi
+	if command -v setsid >/dev/null 2>&1; then
+		setsid -f flameshot >/dev/null 2>&1
+	else
+		flameshot >/dev/null 2>&1 &
+	fi
+	;;
 full) exec flameshot full -p "$SCREENSHOT_DIR" ;;
 gui) exec flameshot gui -p "$SCREENSHOT_DIR" ;;
 clip) exec flameshot gui --clipboard ;;
 *)
-	printf 'Usage: %s {full|gui|clip}\n' "$0" >&2
+	printf 'Usage: %s {full|gui|clip|daemon|restart-daemon}\n' "$0" >&2
 	exit 1
 	;;
 esac

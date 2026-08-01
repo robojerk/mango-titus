@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Linutil
+GenericName=Linux Utility
+Comment=Chris Titus Tech's distro-agnostic Linux toolbox
+# https://github.com/ChrisTitusTech/linutil
+Exec=sh -c 'command -v linutil >/dev/null && exec linutil; test -x "$HOME/.cargo/bin/linutil" && exec "$HOME/.cargo/bin/linutil"; exec linutil'
+TryExec=linutil
+Icon=utilities-terminal
+Type=Application
+Terminal=true
+Categories=System;Utility;Settings;
+Keywords=linutil;titus;toolbox;setup;
+StartupNotify=false

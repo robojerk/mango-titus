@@ -44,6 +44,13 @@ Scope {
         { "label": qsTr("30m"), "seconds": 1800 },
         { "label": qsTr("1h"), "seconds": 3600 }
     ]
+    property bool effectsBlurLayer: true
+    property bool effectsShadows: true
+    property int effectsBorderRadius: 5
+    property string effectsAnimOpen: "slide"
+    property string effectsAnimClose: "slide"
+    readonly property var effectsAnimChoices: ["slide", "zoom", "fade", "none"]
+    readonly property var effectsRadiusChoices: [0, 3, 5, 8, 10, 15]
 
     function openPage(name, message, process) {
         root.page = name;
@@ -72,15 +79,11 @@ Scope {
     function closeUtility() {
         root.utilityVisible = false;
         root.utilityPage = "";
-        // Drop utility page so refresh/actions cannot resurrect the window.
-        if (root.page === "appearance" || root.page === "keybinds"
-                || root.page === "power" || root.page === "info") {
-            root.page = "overview";
-        }
         root.message = "";
         root.busy = false;
         themeSetProcess.running = false;
         powerActionProcess.running = false;
+        effectsActionProcess.running = false;
     }
 
     function widgetEnabled(name) {
@@ -116,17 +119,21 @@ Scope {
         root.openPage("overview", "", null);
     }
 
+    function openWidgets() {
+        root.openPage("widgets", "", null);
+    }
+
     function openActions() {
         root.openPage("actions", "", null);
     }
 
     function openAppearance() {
-        root.utilityPage = "appearance";
-        root.utilityVisible = true;
-        root.dismissMenu();
+        // In-menu page (dwm chrome) — not the floating utility window.
+        root.utilityVisible = false;
+        root.utilityPage = "";
+        root.visible = true;
         root.message = qsTr("Loading themes...");
         root.page = "appearance";
-        // Force a fresh helper run (Quickshell Process won't restart if already "running")
         if (themesProcess.running) {
             themesProcess.running = false;
         }
@@ -135,16 +142,17 @@ Scope {
     }
 
     function openKeybinds() {
-        root.utilityPage = "keybinds";
-        root.utilityVisible = true;
-        root.dismissMenu();
+        root.utilityVisible = false;
+        root.utilityPage = "";
+        root.visible = true;
         root.openPage("keybinds", qsTr("Loading keybinds..."), keybindsProcess);
     }
 
     function openPower() {
-        root.utilityPage = "power";
-        root.utilityVisible = true;
-        root.dismissMenu();
+        // In-menu page (dwm chrome) — not the floating utility window.
+        root.utilityVisible = false;
+        root.utilityPage = "";
+        root.visible = true;
         root.message = qsTr("Loading power settings...");
         root.page = "power";
         if (powerStatusProcess.running) {
@@ -152,6 +160,19 @@ Scope {
         }
         powerStatusProcess.command = Commands.controlCenterHelperCommand("power-status");
         powerStatusProcess.running = true;
+    }
+
+    function openEffects() {
+        root.utilityVisible = false;
+        root.utilityPage = "";
+        root.visible = true;
+        root.message = qsTr("Loading effects...");
+        root.page = "effects";
+        if (effectsStatusProcess.running) {
+            effectsStatusProcess.running = false;
+        }
+        effectsStatusProcess.command = Commands.controlCenterHelperCommand("effects-status");
+        effectsStatusProcess.running = true;
     }
 
     function formatDuration(seconds) {
@@ -165,25 +186,35 @@ Scope {
     }
 
     function openInfo() {
-        root.utilityPage = "info";
-        root.utilityVisible = true;
-        root.dismissMenu();
+        root.utilityVisible = false;
+        root.utilityPage = "";
+        root.visible = true;
         root.openPage("info", qsTr("Loading system info..."), infoProcess);
     }
 
     function refreshCurrentPage() {
-        // Only reload an already-visible utility; never reopen after dismiss.
-        if (!root.utilityVisible) {
+        if (root.page === "appearance" && root.visible) {
+            root.openAppearance();
             return;
         }
-        if (root.page === "appearance") {
-            root.openAppearance();
-        } else if (root.page === "keybinds") {
-            root.openKeybinds();
-        } else if (root.page === "power") {
+        if (root.page === "power" && root.visible) {
             root.openPower();
-        } else if (root.page === "info") {
+            return;
+        }
+        if (root.page === "effects" && root.visible) {
+            root.openEffects();
+            return;
+        }
+        if (root.page === "keybinds" && root.visible) {
+            root.openKeybinds();
+            return;
+        }
+        if (root.page === "info" && root.visible) {
             root.openInfo();
+            return;
+        }
+        if (!root.utilityVisible) {
+            return;
         }
     }
 
@@ -238,6 +269,23 @@ Scope {
         root.powerConfigFile = root.rowValue(rows, "config_file", "");
     }
 
+    function applyEffectsRows(rows) {
+        root.effectsBlurLayer = root.boolValue(root.rowValue(rows, "effects-blur-layer", "1"));
+        root.effectsShadows = root.boolValue(root.rowValue(rows, "effects-shadows", "1"));
+        root.effectsBorderRadius = Math.max(0, Math.min(15, root.intValue(root.rowValue(rows, "effects-border-radius", "5"), 5)));
+        root.effectsAnimOpen = root.normalizeEffectsAnim(root.rowValue(rows, "effects-anim-open", "slide"));
+        root.effectsAnimClose = root.normalizeEffectsAnim(root.rowValue(rows, "effects-anim-close", "slide"));
+        root.message = "";
+    }
+
+    function normalizeEffectsAnim(value) {
+        const v = (value || "").toString().toLowerCase();
+        if (root.effectsAnimChoices.indexOf(v) >= 0) {
+            return v;
+        }
+        return "slide";
+    }
+
     function runAction(action) {
         if (root.busy) {
             return;
@@ -256,6 +304,18 @@ Scope {
             return;
         }
 
+        // Move Active immediately; helper refresh confirms after apply.
+        const next = [];
+        for (let i = 0; i < root.themeRows.length; i++) {
+            const row = root.themeRows[i];
+            next.push({
+                "status": row.name === name ? "active" : "available",
+                "name": row.name
+            });
+        }
+        if (next.length > 0)
+            root.themeRows = next;
+
         root.busy = true;
         root.message = qsTr("Applying %1...").arg(name);
         themeSetProcess.command = Commands.controlCenterHelperCommand("theme-set", [name]);
@@ -273,20 +333,76 @@ Scope {
         powerActionProcess.running = true;
     }
 
+    function refreshPowerStatus() {
+        if (powerStatusProcess.running)
+            powerStatusProcess.running = false;
+        powerStatusProcess.command = Commands.controlCenterHelperCommand("power-status");
+        powerStatusProcess.running = true;
+    }
+
     function setPowerDpms(enabled) {
+        root.powerDpmsEnabled = enabled;
         root.runPowerAction("power-dpms", [enabled ? "on" : "off"]);
     }
 
     function setPowerDpmsTimeout(seconds) {
+        root.powerDpmsTimeout = seconds;
+        root.powerDpmsEnabled = true;
         root.runPowerAction("power-dpms-timeout", [seconds.toString()]);
     }
 
     function setPowerLock(enabled) {
+        root.powerLockEnabled = enabled;
         root.runPowerAction("power-lock", [enabled ? "on" : "off"]);
     }
 
     function setPowerLockTimeout(seconds) {
+        root.powerLockTimeout = seconds;
+        root.powerLockEnabled = true;
         root.runPowerAction("power-lock-timeout", [seconds.toString()]);
+    }
+
+    function runEffectsAction(args) {
+        if (root.busy) {
+            return;
+        }
+
+        root.busy = true;
+        root.message = qsTr("Updating effects...");
+        effectsActionProcess.command = Commands.controlCenterHelperCommand("effects-set", args || []);
+        effectsActionProcess.running = true;
+    }
+
+    function refreshEffectsStatus() {
+        if (effectsStatusProcess.running)
+            effectsStatusProcess.running = false;
+        effectsStatusProcess.command = Commands.controlCenterHelperCommand("effects-status");
+        effectsStatusProcess.running = true;
+    }
+
+    function setEffectsBlurLayer(enabled) {
+        root.effectsBlurLayer = enabled;
+        root.runEffectsAction(["blur_layer", enabled ? "1" : "0"]);
+    }
+
+    function setEffectsShadows(enabled) {
+        root.effectsShadows = enabled;
+        root.runEffectsAction(["shadows", enabled ? "1" : "0"]);
+    }
+
+    function setEffectsBorderRadius(radius) {
+        root.effectsBorderRadius = radius;
+        root.runEffectsAction(["border_radius", radius.toString()]);
+    }
+
+    function setEffectsAnimOpen(value) {
+        root.effectsAnimOpen = root.normalizeEffectsAnim(value);
+        root.runEffectsAction(["animation_type_open", root.effectsAnimOpen]);
+    }
+
+    function setEffectsAnimClose(value) {
+        root.effectsAnimClose = root.normalizeEffectsAnim(value);
+        root.runEffectsAction(["animation_type_close", root.effectsAnimClose]);
     }
 
     Process {
@@ -371,11 +487,12 @@ Scope {
             if (!running && root.busy) {
                 root.busy = false;
                 root.message = qsTr("Theme applied");
-                // Do not reopen utility if the user already dismissed it.
-                if (root.utilityVisible && root.utilityPage === "appearance") {
-                    if (!themesProcess.running) {
-                        themesProcess.running = true;
-                    }
+                // Appearance is an in-menu page now (not utilityVisible).
+                if (root.visible && root.page === "appearance") {
+                    if (themesProcess.running)
+                        themesProcess.running = false;
+                    themesProcess.command = Commands.controlCenterHelperCommand("themes");
+                    themesProcess.running = true;
                 }
             }
         }
@@ -391,11 +508,39 @@ Scope {
             if (!running && root.busy) {
                 root.busy = false;
                 root.message = qsTr("Power settings updated");
-                if (root.utilityVisible && root.utilityPage === "power") {
-                    if (!powerStatusProcess.running) {
-                        powerStatusProcess.running = true;
-                    }
-                }
+                if (root.visible && root.page === "power")
+                    root.refreshPowerStatus();
+            }
+        }
+    }
+
+    Process {
+        id: effectsStatusProcess
+
+        command: Commands.controlCenterHelperCommand("effects-status")
+        running: false
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const rows = root.parseRows(this.text, ["key", "value"]);
+                root.applyEffectsRows(rows);
+                root.message = "";
+            }
+        }
+    }
+
+    Process {
+        id: effectsActionProcess
+
+        command: ["sh", "-c", "exit 0"]
+        running: false
+
+        onRunningChanged: {
+            if (!running && root.busy) {
+                root.busy = false;
+                root.message = qsTr("Effects updated");
+                if (root.visible && root.page === "effects")
+                    root.refreshEffectsStatus();
             }
         }
     }

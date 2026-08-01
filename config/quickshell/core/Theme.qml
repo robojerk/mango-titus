@@ -40,6 +40,8 @@ Singleton {
     readonly property int panelMargin: 0
     readonly property int panelEdgeMargin: 0
     readonly property int panelGap: 4
+    readonly property int controlCenterX: 6
+    readonly property int controlCenterWidth: 276
     readonly property int popupMargin: 18
     readonly property int popupSpacing: 12
     readonly property int rowSpacing: 10

@@ -1,0 +1,6 @@
+# Hidden — mango-titus uses Quickshell BT pill instead of blueman-applet tray.
+[Desktop Entry]
+Type=Application
+Name=Blueman Applet
+Exec=blueman-applet
+Hidden=true

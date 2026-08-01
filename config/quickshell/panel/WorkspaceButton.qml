@@ -9,6 +9,7 @@ Rectangle {
 
     required property string label
     required property bool selected
+    property bool occupied: false
     signal clicked()
 
     Accessible.role: Accessible.Button
@@ -45,7 +46,8 @@ Rectangle {
     Text {
         anchors.centerIn: parent
         text: root.label
-        color: root.selected ? Theme.accentSecondary : Theme.text
+        color: root.selected ? Theme.accentSecondary
+            : (root.occupied ? Theme.text : Theme.textMuted)
         font.family: Theme.fontFamily
         font.pixelSize: Theme.panelFontSize
         font.bold: root.selected

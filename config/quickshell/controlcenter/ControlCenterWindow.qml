@@ -3,173 +3,201 @@ import QtQuick.Layouts
 import Quickshell
 import qs.core
 import qs.health
+import qs.launcher
 import qs.power
 
 pragma ComponentBehavior: Bound
 
-PopupWindow {
+ClickAwayPopup {
     id: root
 
     required property ControlCenterModel controlCenterModel
     required property SystemHealthModel healthModel
-    required property PanelWindow panelWindow
+    required property LauncherModel launcherModel
+    required property var panelWindow
     required property PowerMenuModel powerMenuModel
+    required property var settingsModel
 
-    readonly property int cardWidth: 276
-    readonly property int gap: 8
-    property string sidePanel: "none"
-    readonly property string sideTitleText: sidePanel === "utilities" ? qsTr("Utilities")
-        : sidePanel === "actions" ? qsTr("Quick Actions")
-        : qsTr("Widgets")
+    readonly property int cardWidth: Theme.controlCenterWidth
+    readonly property int maximumHeight: panelWindow && panelWindow.screen
+        ? Math.max(240, panelWindow.screen.height - Theme.panelHeight - Theme.popupMargin)
+        : 240
+
+    function openApplications() {
+        // Open first — LazyLoader destroys this window when the menu dismisses.
+        root.launcherModel.open();
+        root.controlCenterModel.dismissMenu();
+    }
+
+    function openSessionPower() {
+        root.powerMenuModel.open("controlcenter");
+        root.controlCenterModel.dismissMenu();
+    }
 
     function openSystemHealth() {
-        root.controlCenterModel.close();
-        root.healthModel.openOnScreen(root.panelWindow.screen);
+        const targetScreen = root.panelWindow ? root.panelWindow.screen : null;
+        if (targetScreen)
+            root.healthModel.openOnScreen(targetScreen);
+        else
+            root.healthModel.open();
+        root.controlCenterModel.dismissMenu();
     }
 
-    function toggleSidePanel(name) {
-        root.sidePanel = root.sidePanel === name ? "none" : name;
-        if (root.sidePanel === "actions") {
-            root.controlCenterModel.openActions();
-        }
+    function openSettings() {
+        const targetScreen = root.panelWindow ? root.panelWindow.screen : null;
+        if (targetScreen)
+            root.settingsModel.openOnScreen(targetScreen);
+        else
+            root.settingsModel.open();
+        root.controlCenterModel.dismissMenu();
     }
 
-    visible: controlCenterModel.visible
-    implicitWidth: cardWidth + (sidePanel === "none" ? 0 : cardWidth + gap)
-    implicitHeight: sidePanel === "none" ? controlCard.implicitHeight : Math.max(controlCard.implicitHeight, sideCard.implicitHeight)
-    anchor.window: panelWindow
-    anchor.rect.x: 6
-    anchor.rect.y: Theme.panelHeight
-    grabFocus: true
-    color: Theme.transparent
+    function pageTitle() {
+        if (controlCenterModel.page === "widgets")
+            return qsTr("Bar Widgets");
+        if (controlCenterModel.page === "actions")
+            return qsTr("Quick Actions");
+        if (controlCenterModel.page === "appearance")
+            return qsTr("Appearance");
+        if (controlCenterModel.page === "power")
+            return qsTr("Power Settings");
+        if (controlCenterModel.page === "effects")
+            return qsTr("Effects");
+        if (controlCenterModel.page === "keybinds")
+            return qsTr("Keybinds");
+        if (controlCenterModel.page === "info")
+            return qsTr("System Info");
+        return qsTr("Control Center");
+    }
+
+    visible: panelWindow !== null && controlCenterModel.visible
+    targetWindow: panelWindow
+    popupWidth: cardWidth
+    popupHeight: Math.min(Math.max(240, controlCard.implicitHeight), maximumHeight)
+    popupX: Theme.controlCenterX
+    popupY: Theme.panelHeight
+    onDismissed: controlCenterModel.dismissMenu()
 
     onVisibleChanged: {
         if (visible) {
-            sidePanel = "none";
+            root.powerMenuModel.close();
+            const page = root.controlCenterModel.page;
+            if (page !== "overview" && page !== "widgets" && page !== "actions"
+                    && page !== "appearance" && page !== "power"
+                    && page !== "effects" && page !== "keybinds" && page !== "info") {
+                root.controlCenterModel.openOverview();
+            }
             Qt.callLater(function() {
-                if (root.visible && controlCard) {
+                if (root.visible && controlCard)
                     controlCard.forceActiveFocus();
-                }
             });
         } else if (root.controlCenterModel.visible) {
-            // Popup dismissed (X / outside) — keep utility windows open.
             root.controlCenterModel.dismissMenu();
         }
     }
 
-    component Tile: Rectangle {
-        id: tile
+    component PresetButton: Rectangle {
+        id: presetButton
 
         property string label: ""
         property bool active: false
         signal activated()
 
         Accessible.role: Accessible.Button
-        Accessible.name: tile.label
+        Accessible.name: presetButton.label
         Accessible.onPressAction: {
-            if (tile.enabled)
-                tile.activated();
+            if (presetButton.enabled)
+                presetButton.activated();
         }
         activeFocusOnTab: true
 
-        implicitHeight: 26
+        implicitHeight: 28
         radius: Theme.smallRadius
-        color: active ? Theme.surfaceActive : (tileHover.hovered ? Theme.surfaceHover : Theme.surface)
-        border.color: !tile.enabled ? Theme.border
-            : (active || tileHover.hovered ? Theme.accentSecondary : Theme.border)
+        color: active ? Theme.surfaceActive : (presetHover.hovered ? Theme.surfaceHover : Theme.surface)
+        border.color: active ? Theme.accentSecondary
+            : (presetHover.hovered ? Theme.borderStrong : Theme.border)
         border.width: Theme.pillBorderWidth
 
         Keys.onPressed: function(event) {
-            if (!tile.enabled)
+            if (!presetButton.enabled)
                 return;
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                tile.activated();
+                presetButton.activated();
                 event.accepted = true;
             }
         }
 
         HoverHandler {
-            id: tileHover
-            enabled: tile.enabled
-            cursorShape: tile.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            id: presetHover
+            enabled: presetButton.enabled
+            cursorShape: presetButton.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         }
 
         TapHandler {
-            enabled: tile.enabled
+            enabled: presetButton.enabled
             acceptedButtons: Qt.LeftButton
-            onTapped: tile.activated()
+            onTapped: presetButton.activated()
         }
 
         UiText {
             anchors.centerIn: parent
-            text: tile.label
-            color: !tile.enabled ? Theme.textMuted
-                : (tile.active || tileHover.hovered ? Theme.accentSecondary : Theme.text)
+            text: presetButton.label
+            color: presetButton.active ? Theme.accentSecondary : Theme.text
         }
     }
 
-    RowLayout {
+    Connections {
+        target: root.controlCenterModel
+
+        function onPageChanged() {
+            menuFlick.contentY = 0;
+            Qt.callLater(function() {
+                if (controlCard)
+                    controlCard.forceActiveFocus();
+            });
+        }
+    }
+
+    ShellSurface {
+        id: controlCard
+
         anchors.fill: parent
-        spacing: root.gap
+        implicitHeight: menuColumn.implicitHeight + margin * 2
+        margin: 10
+        focus: true
 
-        ShellSurface {
-            id: controlCard
-
-            Layout.preferredWidth: root.cardWidth
-            Layout.maximumHeight: implicitHeight
-            Layout.alignment: Qt.AlignTop
-            margin: 12
-            implicitHeight: controlColumn.implicitHeight + margin * 2
-            focus: true
-
-            Keys.onPressed: function(event) {
-                if (event.key === Qt.Key_Escape) {
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Escape) {
+                if (root.controlCenterModel.page === "overview")
                     root.controlCenterModel.dismissMenu();
-                    event.accepted = true;
-                }
+                else
+                    root.controlCenterModel.openOverview();
+                event.accepted = true;
             }
+        }
+
+        Flickable {
+            id: menuFlick
+
+            anchors.fill: parent
+            contentWidth: width
+            contentHeight: menuColumn.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
 
             ColumnLayout {
-                id: controlColumn
-                width: parent.width
-                spacing: 8
+                id: menuColumn
 
-                RowLayout {
+                width: menuFlick.width
+                spacing: 4
+
+                MenuHeader {
                     Layout.fillWidth: true
-
-                    UiText {
-                        Layout.fillWidth: true
-                        text: qsTr("Control")
-                        color: Theme.textStrong
-                        font.letterSpacing: 2
-                    }
-
-                    UiText {
-                        text: qsTr("x")
-                        color: closeHover.hovered ? Theme.accent : Theme.textMuted
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Close")
-                        Accessible.onPressAction: root.controlCenterModel.dismissMenu()
-                        activeFocusOnTab: true
-
-                        Keys.onPressed: function(event) {
-                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                                root.controlCenterModel.dismissMenu();
-                                event.accepted = true;
-                            }
-                        }
-
-                        HoverHandler {
-                            id: closeHover
-                            cursorShape: Qt.PointingHandCursor
-                        }
-
-                        TapHandler {
-                            acceptedButtons: Qt.LeftButton
-                            onTapped: root.controlCenterModel.dismissMenu()
-                        }
-                    }
+                    title: root.pageTitle()
+                    showBack: root.controlCenterModel.page !== "overview"
+                    titleLetterSpacing: root.controlCenterModel.page === "overview" ? 2 : 1
+                    onBackRequested: root.controlCenterModel.openOverview()
+                    onCloseRequested: root.controlCenterModel.dismissMenu()
                 }
 
                 UiText {
@@ -180,159 +208,393 @@ PopupWindow {
                     elide: Text.ElideRight
                 }
 
-                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Theme.border
+                }
 
-                UiText { text: qsTr("Actions"); color: Theme.textMuted; font.letterSpacing: 1 }
-                Tile {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    label: qsTr("Reload QS-Config")
-                    enabled: !root.controlCenterModel.busy
-                    onActivated: root.controlCenterModel.runAction("restart-quickshell")
-                }
-                Tile {
-                    Layout.fillWidth: true
-                    label: root.sidePanel === "actions" ? qsTr("Quick Actions  <") : qsTr("Quick Actions  >")
-                    active: root.sidePanel === "actions"
-                    onActivated: root.toggleSidePanel("actions")
-                }
-                Tile {
-                    Layout.fillWidth: true
-                    label: qsTr("Power  >")
-                    onActivated: {
-                        root.controlCenterModel.close();
-                        root.powerMenuModel.open();
+                    visible: root.controlCenterModel.page === "overview"
+                    spacing: 2
+
+                    SectionLabel { label: qsTr("Launch") }
+
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Applications")
+                        onActivated: root.openApplications()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Power")
+                        navigates: true
+                        onActivated: root.openSessionPower()
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.topMargin: 3
+                        Layout.bottomMargin: 3
+                        color: Theme.border
+                    }
+
+                    SectionLabel { label: qsTr("Desktop") }
+
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Bar Widgets")
+                        navigates: true
+                        onActivated: root.controlCenterModel.openWidgets()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Quick Actions")
+                        navigates: true
+                        onActivated: root.controlCenterModel.openActions()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Appearance")
+                        navigates: true
+                        onActivated: root.controlCenterModel.openAppearance()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Effects")
+                        navigates: true
+                        onActivated: root.controlCenterModel.openEffects()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Power Settings")
+                        navigates: true
+                        onActivated: root.controlCenterModel.openPower()
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.topMargin: 3
+                        Layout.bottomMargin: 3
+                        color: Theme.border
+                    }
+
+                    SectionLabel { label: qsTr("Utilities") }
+
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Settings")
+                        onActivated: root.openSettings()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("System Health")
+                        onActivated: root.openSystemHealth()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Keybinds")
+                        onActivated: root.controlCenterModel.openKeybinds()
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("System Info")
+                        onActivated: root.controlCenterModel.openInfo()
                     }
                 }
 
-                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
-                UiText { text: qsTr("Bar Functions"); color: Theme.textMuted; font.letterSpacing: 1 }
-                Tile {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    label: root.sidePanel === "widgets" ? qsTr("Bar Functions  <") : qsTr("Bar Functions  >")
-                    active: root.sidePanel === "widgets"
-                    onActivated: root.toggleSidePanel("widgets")
+                    visible: root.controlCenterModel.page === "widgets"
+                    spacing: 2
+
+                    Repeater {
+                        model: ["Volume", "Bluetooth", "Network", "Power", "Workspaces"]
+
+                        delegate: MenuRow {
+                            required property string modelData
+
+                            Layout.fillWidth: true
+                            label: qsTr(modelData)
+                            detail: root.controlCenterModel.widgetEnabled(modelData) ? qsTr("On") : qsTr("Off")
+                            active: root.controlCenterModel.widgetEnabled(modelData)
+                            onActivated: root.controlCenterModel.toggleWidget(modelData)
+                        }
+                    }
                 }
 
-                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
-                UiText { text: qsTr("Utilities"); color: Theme.textMuted; font.letterSpacing: 1 }
-                Tile {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    label: root.sidePanel === "utilities" ? qsTr("Utilities  <") : qsTr("Utilities  >")
-                    active: root.sidePanel === "utilities"
-                    onActivated: root.toggleSidePanel("utilities")
+                    visible: root.controlCenterModel.page === "actions"
+                    spacing: 2
+
+                    Repeater {
+                        model: root.controlCenterModel.actions
+
+                        delegate: MenuRow {
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            label: modelData.label
+                            enabled: !root.controlCenterModel.busy
+                            onActivated: root.controlCenterModel.runAction(modelData.id)
+                        }
+                    }
                 }
-            }
-        }
 
-        ShellSurface {
-            id: sideCard
-
-            Layout.preferredWidth: root.cardWidth
-            Layout.maximumHeight: implicitHeight
-            Layout.alignment: Qt.AlignTop
-            margin: 12
-            implicitHeight: sideColumn.implicitHeight + margin * 2
-            visible: root.sidePanel !== "none"
-
-            ColumnLayout {
-                id: sideColumn
-                width: parent.width
-                spacing: 8
-
-                UiText {
-                    text: root.sideTitleText
-                    color: Theme.textStrong
-                    font.letterSpacing: 2
-                }
-                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
-
-                Loader {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    active: root.sidePanel !== "none"
-                    sourceComponent: root.sidePanel === "widgets" ? widgetsSide
-                        : root.sidePanel === "utilities" ? utilitiesSide
-                        : root.sidePanel === "actions" ? actionsSide
-                        : null
+                    visible: root.controlCenterModel.page === "appearance"
+                    spacing: 2
+
+                    Repeater {
+                        model: root.controlCenterModel.themeRows
+
+                        delegate: MenuRow {
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            label: modelData.name
+                            detail: modelData.status === "active" ? qsTr("Active") : ""
+                            active: modelData.status === "active"
+                            enabled: !root.controlCenterModel.busy
+                            onActivated: root.controlCenterModel.setTheme(modelData.name)
+                        }
+                    }
                 }
-            }
-        }
-    }
 
-    Component {
-        id: widgetsSide
-
-        GridLayout {
-            width: parent ? parent.width : 0
-            columns: 2
-            columnSpacing: 8
-            rowSpacing: 8
-
-            Repeater {
-                model: ["Volume", "Bluetooth", "Network", "Power", "Workspaces"]
-                delegate: Tile {
-                    required property string modelData
+                ColumnLayout {
                     Layout.fillWidth: true
-                    label: qsTr(modelData)
-                    active: root.controlCenterModel.widgetEnabled(modelData)
-                    onActivated: root.controlCenterModel.toggleWidget(modelData)
+                    visible: root.controlCenterModel.page === "power"
+                    spacing: 6
+
+                    UiText {
+                        Layout.fillWidth: true
+                        text: root.controlCenterModel.powerDpmsEnabled
+                            ? qsTr("Screen off after %1").arg(root.controlCenterModel.formatDuration(root.controlCenterModel.powerDpmsTimeout))
+                            : qsTr("Screen timeout disabled")
+                        color: Theme.textMuted
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Screen Timeout")
+                        detail: root.controlCenterModel.powerDpmsEnabled ? qsTr("On") : qsTr("Off")
+                        active: root.controlCenterModel.powerDpmsEnabled
+                        enabled: root.controlCenterModel.powerDpmsAvailable && !root.controlCenterModel.busy
+                        onActivated: root.controlCenterModel.setPowerDpms(!root.controlCenterModel.powerDpmsEnabled)
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 3
+                        columnSpacing: 6
+                        rowSpacing: 6
+
+                        Repeater {
+                            model: root.controlCenterModel.powerPresets
+
+                            delegate: PresetButton {
+                                required property var modelData
+
+                                Layout.fillWidth: true
+                                label: modelData.label
+                                active: root.controlCenterModel.powerDpmsEnabled
+                                    && root.controlCenterModel.powerDpmsTimeout === modelData.seconds
+                                enabled: root.controlCenterModel.powerDpmsAvailable && !root.controlCenterModel.busy
+                                onActivated: root.controlCenterModel.setPowerDpmsTimeout(modelData.seconds)
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.topMargin: 3
+                        Layout.bottomMargin: 3
+                        color: Theme.border
+                    }
+
+                    UiText {
+                        Layout.fillWidth: true
+                        text: root.controlCenterModel.powerLockEnabled
+                            ? qsTr("Lock after %1").arg(root.controlCenterModel.formatDuration(root.controlCenterModel.powerLockTimeout))
+                            : qsTr("Auto lock disabled")
+                        color: Theme.textMuted
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Auto Lock")
+                        detail: root.controlCenterModel.powerLockEnabled ? qsTr("On") : qsTr("Off")
+                        active: root.controlCenterModel.powerLockEnabled
+                        enabled: root.controlCenterModel.powerLockAvailable && !root.controlCenterModel.busy
+                        onActivated: root.controlCenterModel.setPowerLock(!root.controlCenterModel.powerLockEnabled)
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 3
+                        columnSpacing: 6
+                        rowSpacing: 6
+
+                        Repeater {
+                            model: root.controlCenterModel.powerPresets
+
+                            delegate: PresetButton {
+                                required property var modelData
+
+                                Layout.fillWidth: true
+                                label: modelData.label
+                                active: root.controlCenterModel.powerLockEnabled
+                                    && root.controlCenterModel.powerLockTimeout === modelData.seconds
+                                enabled: root.controlCenterModel.powerLockAvailable && !root.controlCenterModel.busy
+                                onActivated: root.controlCenterModel.setPowerLockTimeout(modelData.seconds)
+                            }
+                        }
+                    }
                 }
-            }
-        }
-    }
 
-    Component {
-        id: utilitiesSide
-
-        ColumnLayout {
-            width: parent ? parent.width : 0
-            spacing: 8
-
-            Tile {
-                Layout.fillWidth: true
-                label: qsTr("System Health  >")
-                onActivated: root.openSystemHealth()
-            }
-            Tile {
-                Layout.fillWidth: true
-                label: qsTr("Appearance  >")
-                onActivated: root.controlCenterModel.openAppearance()
-            }
-            Tile {
-                Layout.fillWidth: true
-                label: qsTr("Keybinds  >")
-                onActivated: root.controlCenterModel.openKeybinds()
-            }
-            Tile {
-                Layout.fillWidth: true
-                label: qsTr("Power Settings  >")
-                onActivated: root.controlCenterModel.openPower()
-            }
-            Tile {
-                Layout.fillWidth: true
-                label: qsTr("System Info  >")
-                onActivated: root.controlCenterModel.openInfo()
-            }
-        }
-    }
-
-    Component {
-        id: actionsSide
-
-        ColumnLayout {
-            width: parent ? parent.width : 0
-            spacing: 8
-
-            Repeater {
-                model: root.controlCenterModel.actions
-                delegate: Tile {
-                    id: actionTile
-
-                    required property var modelData
-
+                ColumnLayout {
                     Layout.fillWidth: true
-                    label: actionTile.modelData.label
-                    enabled: !root.controlCenterModel.busy
-                    onActivated: root.controlCenterModel.runAction(actionTile.modelData.id)
+                    visible: root.controlCenterModel.page === "effects"
+                    spacing: 6
+
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Layer Blur")
+                        detail: root.controlCenterModel.effectsBlurLayer ? qsTr("On") : qsTr("Off")
+                        active: root.controlCenterModel.effectsBlurLayer
+                        enabled: !root.controlCenterModel.busy
+                        onActivated: root.controlCenterModel.setEffectsBlurLayer(!root.controlCenterModel.effectsBlurLayer)
+                    }
+                    MenuRow {
+                        Layout.fillWidth: true
+                        label: qsTr("Shadows")
+                        detail: root.controlCenterModel.effectsShadows ? qsTr("On") : qsTr("Off")
+                        active: root.controlCenterModel.effectsShadows
+                        enabled: !root.controlCenterModel.busy
+                        onActivated: root.controlCenterModel.setEffectsShadows(!root.controlCenterModel.effectsShadows)
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.topMargin: 3
+                        Layout.bottomMargin: 3
+                        color: Theme.border
+                    }
+
+                    SectionLabel { label: qsTr("Corner radius") }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 3
+                        columnSpacing: 6
+                        rowSpacing: 6
+
+                        Repeater {
+                            model: root.controlCenterModel.effectsRadiusChoices
+
+                            delegate: PresetButton {
+                                required property var modelData
+
+                                Layout.fillWidth: true
+                                label: Number(modelData).toString()
+                                active: root.controlCenterModel.effectsBorderRadius === Number(modelData)
+                                enabled: !root.controlCenterModel.busy
+                                onActivated: root.controlCenterModel.setEffectsBorderRadius(Number(modelData))
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.topMargin: 3
+                        Layout.bottomMargin: 3
+                        color: Theme.border
+                    }
+
+                    SectionLabel { label: qsTr("Open animation") }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 6
+                        rowSpacing: 6
+
+                        Repeater {
+                            model: root.controlCenterModel.effectsAnimChoices
+
+                            delegate: PresetButton {
+                                required property string modelData
+
+                                Layout.fillWidth: true
+                                label: modelData
+                                active: root.controlCenterModel.effectsAnimOpen === modelData
+                                enabled: !root.controlCenterModel.busy
+                                onActivated: root.controlCenterModel.setEffectsAnimOpen(modelData)
+                            }
+                        }
+                    }
+
+                    SectionLabel { label: qsTr("Close animation") }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 6
+                        rowSpacing: 6
+
+                        Repeater {
+                            model: root.controlCenterModel.effectsAnimChoices
+
+                            delegate: PresetButton {
+                                required property string modelData
+
+                                Layout.fillWidth: true
+                                label: modelData
+                                active: root.controlCenterModel.effectsAnimClose === modelData
+                                enabled: !root.controlCenterModel.busy
+                                onActivated: root.controlCenterModel.setEffectsAnimClose(modelData)
+                            }
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.controlCenterModel.page === "keybinds"
+                    spacing: 2
+
+                    Repeater {
+                        model: root.controlCenterModel.keybindRows
+
+                        delegate: MenuRow {
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            label: modelData.keys
+                            detail: modelData.description
+                            enabled: false
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.controlCenterModel.page === "info"
+                    spacing: 2
+
+                    Repeater {
+                        model: root.controlCenterModel.infoRows
+
+                        delegate: MenuRow {
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            label: modelData.label
+                            detail: modelData.value
+                            enabled: false
+                        }
+                    }
                 }
             }
         }

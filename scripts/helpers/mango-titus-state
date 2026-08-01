@@ -54,30 +54,36 @@ if title:
 ' 2>/dev/null || true
 }
 
-json_current_tag() {
-	# stdin: all-tags JSON → stdout 0-based active tag index
+json_tag_state() {
+	# stdin: all-tags JSON → stdout "current\\noccupied" (0-based index; 0|1|… occupancy)
 	python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
 except Exception:
     print(0)
+    print("0|0|0|0|0|0|0|0|0")
     sys.exit(0)
 if not isinstance(data, dict) or data.get("error"):
     print(0)
+    print("0|0|0|0|0|0|0|0|0")
     sys.exit(0)
 tags = []
 for block in data.get("all_tags") or []:
     tags = block.get("tags") or []
     break
 index = 0
-for tag in tags:
-    if tag.get("is_active"):
+occupied = []
+for i in range(1, 10):
+    tag = next((t for t in tags if int(t.get("index") or 0) == i), None)
+    if tag and tag.get("is_active"):
         raw = int(tag.get("index") or 1)
         index = max(0, raw - 1)
-        break
+    count = int(tag.get("client_count") or 0) if tag else 0
+    occupied.append("1" if count > 0 else "0")
 print(index)
-' 2>/dev/null || printf '0\n'
+print("|".join(occupied))
+' 2>/dev/null || { printf '0\n'; printf '0|0|0|0|0|0|0|0|0\n'; }
 }
 
 looks_like_json_error() {
@@ -89,9 +95,10 @@ print_state() {
 	local current=0
 	local title=Desktop
 	local names="1|2|3|4|5|6|7|8|9"
+	local occupied="0|0|0|0|0|0|0|0|0"
 
 	if command -v mmsg >/dev/null 2>&1; then
-		local focused_json tags_json parsed focused raw
+		local focused_json tags_json parsed focused raw tag_pair
 
 		focused_json=$(with_mmsg mmsg get focusing-client 2>/dev/null || true)
 		if [[ -n "${focused_json:-}" ]] && ! looks_like_json_error "$focused_json"; then
@@ -112,7 +119,10 @@ print_state() {
 
 		tags_json=$(with_mmsg mmsg get all-tags 2>/dev/null || true)
 		if [[ -n "${tags_json:-}" ]] && ! looks_like_json_error "$tags_json" && command -v python3 >/dev/null 2>&1; then
-			current=$(printf '%s' "$tags_json" | json_current_tag)
+			tag_pair=$(printf '%s' "$tags_json" | json_tag_state)
+			current=$(printf '%s' "$tag_pair" | sed -n '1p')
+			occupied=$(printf '%s' "$tag_pair" | sed -n '2p')
+			[[ -n "$occupied" ]] || occupied="0|0|0|0|0|0|0|0|0"
 		else
 			raw=$(with_mmsg mmsg -g -t 2>/dev/null || true)
 			if [[ -n "${raw:-}" ]] && ! looks_like_json_error "$raw"; then
@@ -133,6 +143,7 @@ print_state() {
 
 	printf 'current=%s\n' "$current"
 	printf 'names=%s\n' "$names"
+	printf 'occupied=%s\n' "$occupied"
 	printf 'title=%s\n' "$title"
 	printf 'status=\n'
 	printf '\n'

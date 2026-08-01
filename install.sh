@@ -13,6 +13,8 @@ PROFILE=recommended
 ENABLE_GAMING=0
 REPLACE_MANGO_CONFIG=0
 LOGIN_DM="${LOGIN_DM:-}" # lightdm | greetd | ly — set by --login or prompt
+LOGIN_DM_FROM_CLI=0
+SKIP_LOGIN_CONFIGURE=0
 
 usage() {
 	cat <<'EOF'
@@ -23,9 +25,11 @@ Usage: ./install.sh [options]
                          with --enable-gaming (same idea as dwm-titus)
   --enable-gaming        approve Steam/Gamescope/GameMode/MangoHud where available
 
-  --login lightdm        default — slick-greeter (needs Xorg or Xlibre for greeter)
+  --login lightdm        LightDM + slick-greeter (needs Xorg or Xlibre for greeter)
   --login greetd         Wayland-native (tuigreet)
   --login ly             TUI display manager
+                         If a supported DM is already installed and --login is
+                         omitted, login-manager install/configure is skipped.
 
   --replace-mango-config  also back up/replace stock ~/.config/mango (opt-in;
                           default leaves stock mangowm config untouched)
@@ -46,6 +50,7 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--login)
 		LOGIN_DM=${2:?}
+		LOGIN_DM_FROM_CLI=1
 		shift 2
 		;;
 	--replace-mango-config)
@@ -64,6 +69,61 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
+dm_package_installed() {
+	local pkg=$1
+	if command -v pacman >/dev/null 2>&1; then
+		pacman -Qq "$pkg" &>/dev/null
+	elif command -v rpm >/dev/null 2>&1; then
+		rpm -q "$pkg" &>/dev/null
+	elif command -v dpkg-query >/dev/null 2>&1; then
+		dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'
+	else
+		return 1
+	fi
+}
+
+dm_unit_enabled() {
+	local unit=$1
+	systemctl is-enabled "$unit" &>/dev/null
+}
+
+# Detect an already-installed supported login manager (prefer enabled units).
+detect_installed_login_dm() {
+	if dm_unit_enabled lightdm.service || dm_package_installed lightdm; then
+		if dm_unit_enabled lightdm.service; then
+			printf '%s\n' lightdm
+			return 0
+		fi
+	fi
+	if dm_unit_enabled greetd.service || dm_package_installed greetd; then
+		if dm_unit_enabled greetd.service; then
+			printf '%s\n' greetd
+			return 0
+		fi
+	fi
+	if dm_unit_enabled 'ly@tty2.service' || dm_unit_enabled 'ly@tty1.service' ||
+		dm_package_installed ly; then
+		if dm_unit_enabled 'ly@tty2.service' || dm_unit_enabled 'ly@tty1.service'; then
+			printf '%s\n' ly
+			return 0
+		fi
+	fi
+	# Package present but not enabled yet — still counts as "already installed"
+	if dm_package_installed lightdm; then
+		printf '%s\n' lightdm
+		return 0
+	fi
+	if dm_package_installed greetd; then
+		printf '%s\n' greetd
+		return 0
+	fi
+	if dm_package_installed ly; then
+		printf '%s\n' ly
+		return 0
+	fi
+	return 1
+}
+
 choose_login_dm() {
 	case "${LOGIN_DM,,}" in
 	lightdm | greetd | ly)
@@ -77,6 +137,16 @@ choose_login_dm() {
 		exit 1
 		;;
 	esac
+
+	local existing=""
+	if existing=$(detect_installed_login_dm); then
+		LOGIN_DM=$existing
+		SKIP_LOGIN_CONFIGURE=1
+		echo ""
+		echo "Login manager already installed ($LOGIN_DM) — skipping DM install/configure."
+		echo "  (Pass --login lightdm|greetd|ly to force setup / switch.)"
+		return 0
+	fi
 
 	if [[ -t 0 ]]; then
 		echo ""
@@ -101,7 +171,11 @@ choose_login_dm
 
 echo "===================================================="
 echo "  mango-titus bootstrap (dwm-titus shape on mangowm)"
-echo "  profile=$PROFILE  enable_gaming=$ENABLE_GAMING  login=$LOGIN_DM"
+if [[ $SKIP_LOGIN_CONFIGURE -eq 1 && $LOGIN_DM_FROM_CLI -eq 0 ]]; then
+	echo "  profile=$PROFILE  enable_gaming=$ENABLE_GAMING  login=$LOGIN_DM (already installed — skip)"
+else
+	echo "  profile=$PROFILE  enable_gaming=$ENABLE_GAMING  login=$LOGIN_DM"
+fi
 echo "  (primary test target: Arch Linux)"
 echo "===================================================="
 
@@ -109,19 +183,35 @@ mkdir -p "$CONFIG_DIR" "$WALLPAPER_DIR"
 
 ensure_aur_helper() {
 	# Only the helper name goes to stdout (callers capture it). Build noise → stderr.
-	if command -v paru &>/dev/null; then
+	# Prefer a helper that actually runs: paru-bin can break after pacman/libalpm SONAME bumps
+	# (e.g. libalpm.so.15 → .16) while remaining on PATH.
+	aur_helper_ok() {
+		local bin=$1
+		command -v "$bin" >/dev/null 2>&1 || return 1
+		"$bin" --version >/dev/null 2>&1
+	}
+
+	if aur_helper_ok paru; then
 		echo paru
-	elif command -v yay &>/dev/null; then
-		echo yay
-	else
-		git clone https://aur.archlinux.org/yay-bin.git /tmp/yay-bin >&2
-		(cd /tmp/yay-bin && makepkg -si --noconfirm) >&2
-		command -v yay >/dev/null || {
-			echo "failed to install yay" >&2
-			return 1
-		}
-		echo yay
+		return 0
+	elif command -v paru >/dev/null 2>&1; then
+		echo "paru is on PATH but broken (often stale paru-bin vs libalpm); trying yay…" >&2
 	fi
+
+	if aur_helper_ok yay; then
+		echo yay
+		return 0
+	fi
+
+	echo "Installing yay-bin from AUR…" >&2
+	rm -rf /tmp/yay-bin
+	git clone https://aur.archlinux.org/yay-bin.git /tmp/yay-bin >&2
+	(cd /tmp/yay-bin && makepkg -si --noconfirm) >&2
+	aur_helper_ok yay || {
+		echo "failed to install a working AUR helper (yay)" >&2
+		return 1
+	}
+	echo yay
 }
 
 install_arch_gaming() {
@@ -186,6 +276,10 @@ install_arch() {
 		mangowm-git swaylock-effects-git wayland-pipewire-idle-inhibit \
 		wl-clip-persist
 
+	# Linutil — https://github.com/ChrisTitusTech/linutil (launcher app we ship)
+	"$aur_helper" -S --needed --noconfirm linutil-bin ||
+		"$aur_helper" -S --needed --noconfirm linutil || true
+
 	if [[ $PROFILE == full ]]; then
 		install_arch_gaming
 	fi
@@ -223,6 +317,15 @@ install_fedora() {
 		sudo dnf install -y swaylock
 	fi
 	sudo dnf install -y wayland-pipewire-idle-inhibit wl-clip-persist || true
+
+	# Linutil — prefer cargo binary name; RPM may not exist on all releases
+	if ! command -v linutil >/dev/null 2>&1; then
+		if command -v cargo >/dev/null 2>&1; then
+			cargo install linutil_tui || true
+		else
+			echo "Note: install Linutil via cargo install linutil_tui or https://christitus.com/linux"
+		fi
+	fi
 
 	if [[ $PROFILE == full ]]; then
 		install_fedora_gaming
@@ -263,6 +366,14 @@ install_debian() {
 	sudo apt-get install -y quickshell mangowm swaylock || true
 	echo "Note: On Debian/Ubuntu, verify mangowm + quickshell + swaylock-effects"
 	echo "      packages exist for your release; Arch is the primary test path."
+
+	if ! command -v linutil >/dev/null 2>&1; then
+		if command -v cargo >/dev/null 2>&1; then
+			cargo install linutil_tui || true
+		else
+			echo "Note: install Linutil via cargo install linutil_tui or https://christitus.com/linux"
+		fi
+	fi
 
 	if [[ $PROFILE == full && $ENABLE_GAMING -eq 1 ]]; then
 		echo "Gaming on Debian: install Steam/GameMode from your preferred method"
@@ -327,6 +438,14 @@ fi
 
 mkdir -p "$MANGO_CONFIG/scripts" "$MANGO_CONFIG/display-profiles" \
 	"$DATA_DIR/scripts" "$DATA_DIR/config" "$LOCAL_BIN" "$QS_CONFIG"
+
+# Hide nm-applet / blueman-applet — Quickshell NET/BT pills own that chrome
+# (Wayland SNI would otherwise duplicate icons dwm's X11 tray often omitted).
+USER_AUTOSTART="${XDG_CONFIG_HOME:-$CONFIG_DIR}/autostart"
+if [[ -d "$REPO_DIR/config/autostart" ]]; then
+	mkdir -p "$USER_AUTOSTART"
+	cp -f "$REPO_DIR/config/autostart/"*.desktop "$USER_AUTOSTART/" 2>/dev/null || true
+fi
 
 for f in config.conf bind.conf env.conf rule.conf monitor.conf tag.conf; do
 	[[ -f "$REPO_DIR/$f" ]] && cp -f "$REPO_DIR/$f" "$MANGO_CONFIG/$f"
@@ -444,6 +563,54 @@ if [[ -f "$REPO_DIR/mango-titus.desktop" ]]; then
 	# Remove legacy session entry from earlier fork installs
 	sudo rm -f /usr/share/wayland-sessions/mango.desktop
 fi
+
+# Apps we ship into the Quickshell launcher (XDG applications)
+APPS_DIR="${XDG_DATA_HOME:-$REAL_HOME/.local/share}/applications"
+mkdir -p "$APPS_DIR"
+if [[ -d "$REPO_DIR/applications" ]]; then
+	for desk in "$REPO_DIR/applications/"*.desktop; do
+		[[ -f $desk ]] || continue
+		install -Dm644 "$desk" "$APPS_DIR/$(basename "$desk")"
+		echo "Installed launcher entry → $APPS_DIR/$(basename "$desk")"
+	done
+fi
+
+# Interactive/login shells often omit ~/.local/bin (helpers live there).
+ensure_local_bin_on_path() {
+	local marker='# mango-titus: ensure ~/.local/bin on PATH'
+	local snippet=$'\n'"$marker"$'\n''case ":${PATH}:" in'$'\n''*:"$HOME/.local/bin":*) ;;'$'\n''*) export PATH="$HOME/.local/bin:$PATH" ;;'$'\n''esac'
+
+	append_path_snippet() {
+		local file=$1
+		if [[ -f $file ]] && grep -Fq "$marker" "$file" 2>/dev/null; then
+			return 0
+		fi
+		mkdir -p "$(dirname "$file")"
+		touch "$file"
+		printf '%s\n' "$snippet" >>"$file"
+		echo "Ensured ~/.local/bin on PATH via $file"
+	}
+
+	# Non-login interactive shells (terminal emulators usually start these)
+	append_path_snippet "$REAL_HOME/.bashrc"
+
+	# Login shells (SSH, some DMs): make sure .bashrc is loaded
+	if [[ ! -f $REAL_HOME/.bash_profile ]]; then
+		cat >"$REAL_HOME/.bash_profile" <<'EOF'
+# mango-titus: login shell bootstrap
+[[ -f ~/.bashrc ]] && . ~/.bashrc
+EOF
+		echo "Created $REAL_HOME/.bash_profile (sources ~/.bashrc)"
+	elif ! grep -Eq '(^|[[:space:]])(\.|source)[[:space:]]+.*\.bashrc' "$REAL_HOME/.bash_profile" 2>/dev/null; then
+		printf '\n# mango-titus: load interactive shell config\n[[ -f ~/.bashrc ]] && . ~/.bashrc\n' >>"$REAL_HOME/.bash_profile"
+		echo "Updated $REAL_HOME/.bash_profile to source ~/.bashrc"
+	fi
+
+	if [[ -f $REAL_HOME/.zshrc ]] || [[ ${SHELL:-} == *zsh* ]]; then
+		append_path_snippet "$REAL_HOME/.zshrc"
+	fi
+}
+ensure_local_bin_on_path
 
 disable_other_login_managers() {
 	local keep=$1
@@ -601,6 +768,11 @@ configure_login_ly() {
 }
 
 configure_login() {
+	if [[ $SKIP_LOGIN_CONFIGURE -eq 1 && $LOGIN_DM_FROM_CLI -eq 0 ]]; then
+		echo "Skipping login manager setup (already present: $LOGIN_DM)"
+		return 0
+	fi
+
 	case "$LOGIN_DM" in
 	lightdm) configure_login_lightdm ;;
 	greetd) configure_login_greetd ;;
@@ -672,15 +844,20 @@ if command -v xdg-user-dirs-update &>/dev/null; then
 fi
 
 echo "----------------------------------------------------"
-echo "Done. Reboot → login ($LOGIN_DM) → session \"Mango Titus\"."
+if [[ $SKIP_LOGIN_CONFIGURE -eq 1 && $LOGIN_DM_FROM_CLI -eq 0 ]]; then
+	echo "Done. Reboot → existing login ($LOGIN_DM) → session \"Mango Titus\"."
+else
+	echo "Done. Reboot → login ($LOGIN_DM) → session \"Mango Titus\"."
+fi
 echo "  Or from a TTY: mango-titus-session"
 echo "  Config       : $MANGO_CONFIG"
 echo "  Quickshell   : $QS_CONFIG"
 echo "  Helpers      : $DATA_DIR/scripts (mango-titus-* in $LOCAL_BIN;"
 echo "                 webapp-launch/create + protonrestart only if missing on PATH)"
+echo "  Apps         : $APPS_DIR (Linutil launcher; https://github.com/ChrisTitusTech/linutil)"
 echo "  Wallpapers   : $WALLPAPER_DIR"
 echo "Display wizard : mango-titus-display-setup wizard"
-echo "Ensure $LOCAL_BIN is on your PATH."
+echo "Ensure $LOCAL_BIN is on your PATH (installer seeds ~/.bashrc; open a new terminal)."
 if [[ $PROFILE == full && $ENABLE_GAMING -eq 1 ]]; then
 	echo "Gaming packages requested (log out/in if added to gamemode group)."
 fi

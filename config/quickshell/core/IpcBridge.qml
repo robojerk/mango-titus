@@ -19,7 +19,8 @@ Scope {
     required property NotificationModel notificationModel
     required property ControlCenterModel controlCenterModel
     required property SystemHealthModel systemHealthModel
-    required property PanelWindow panelWindow
+    required property var settingsModel
+    required property var panelWindow
 
     IpcHandler {
         target: "launcher"
@@ -209,7 +210,9 @@ Scope {
         }
 
         function open(): void {
-            root.systemHealthModel.openOnScreen(root.panelWindow.screen);
+            if (root.panelWindow) {
+                root.systemHealthModel.openOnScreen(root.panelWindow.screen);
+            }
         }
 
         function refresh(): void {
@@ -219,9 +222,41 @@ Scope {
         function toggle(): void {
             if (root.systemHealthModel.visible) {
                 root.systemHealthModel.close();
-            } else {
+            } else if (root.panelWindow) {
                 root.systemHealthModel.openOnScreen(root.panelWindow.screen);
             }
+        }
+    }
+
+    IpcHandler {
+        target: "settings"
+
+        function close(): void {
+            root.settingsModel.close();
+        }
+
+        function currentSection(): string {
+            return root.settingsModel.selectedSectionId;
+        }
+
+        function open(): void {
+            root.settingsModel.open();
+        }
+
+        function refresh(): void {
+            root.settingsModel.refresh();
+        }
+
+        function select(section: string): void {
+            root.settingsModel.selectSection(section);
+        }
+
+        function status(): string {
+            return root.settingsModel.discoveryState;
+        }
+
+        function toggle(): void {
+            root.settingsModel.toggle();
         }
     }
 
@@ -254,7 +289,7 @@ Scope {
                     item.title || "",
                     item.icon || "",
                     item.hasMenu ? "menu" : "no-menu",
-                    item.status || ""
+                    item.status === undefined || item.status === null ? "" : item.status
                 ].join("\t"));
             }
 

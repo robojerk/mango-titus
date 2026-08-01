@@ -178,8 +178,19 @@ power_restart_idle() {
 	if command -v pkill >/dev/null 2>&1; then
 		pkill -u "$(id -u)" -x swayidle 2>/dev/null || true
 	fi
+	# Brief settle so a new swayidle does not race the dying one.
+	if command -v sleep >/dev/null 2>&1; then
+		sleep 0.2
+	fi
 	# Restart idle daemon in the user session
 	nohup "$idle_sh" >/dev/null 2>&1 &
+	if command -v sleep >/dev/null 2>&1; then
+		sleep 0.2
+	fi
+	if command -v pgrep >/dev/null 2>&1 &&
+		! pgrep -u "$(id -u)" -x swayidle >/dev/null 2>&1; then
+		return 1
+	fi
 	return 0
 }
 
@@ -873,8 +884,201 @@ action() {
 	printf 'action\t%s\n' "$1"
 }
 
+effects_config_file() {
+	if [ -f "$product_config_dir/config.conf" ]; then
+		printf '%s\n' "$product_config_dir/config.conf"
+	elif [ -f "$repo_dir/config.conf" ]; then
+		printf '%s\n' "$repo_dir/config.conf"
+	elif [ -f "$mango_data/config/config.conf" ]; then
+		printf '%s\n' "$mango_data/config/config.conf"
+	else
+		printf '%s\n' "$product_config_dir/config.conf"
+	fi
+}
+
+effects_read_key() {
+	_eff_key=$1
+	_eff_default=${2:-0}
+	_eff_file=$(effects_config_file)
+	if [ ! -r "$_eff_file" ]; then
+		printf '%s\n' "$_eff_default"
+		return 0
+	fi
+	awk -v key="$_eff_key" -v def="$_eff_default" '
+		BEGIN { found = 0; val = def }
+		{
+			line = $0
+			sub(/#.*/, "", line)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+			if (line == "") next
+			eq = index(line, "=")
+			if (eq < 1) next
+			k = substr(line, 1, eq - 1)
+			v = substr(line, eq + 1)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+			if (k == key) {
+				val = v
+				found = 1
+			}
+		}
+		END { print found ? val : def }
+	' "$_eff_file"
+}
+
+effects_patch_key() {
+	_eff_key=$1
+	_eff_value=$2
+	_eff_file=$(effects_config_file)
+	_eff_dir=$(dirname -- "$_eff_file")
+	mkdir -p -- "$_eff_dir"
+	if [ ! -f "$_eff_file" ]; then
+		printf '%s=%s\n' "$_eff_key" "$_eff_value" >"$_eff_file"
+		return 0
+	fi
+	_eff_tmp=$(mktemp)
+	awk -v key="$_eff_key" -v val="$_eff_value" '
+		BEGIN { done = 0 }
+		{
+			raw = $0
+			line = $0
+			sub(/#.*/, "", line)
+			trimmed = line
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", trimmed)
+			eq = index(trimmed, "=")
+			if (eq > 0) {
+				k = substr(trimmed, 1, eq - 1)
+				gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+				if (k == key) {
+					print key "=" val
+					done = 1
+					next
+				}
+			}
+			print raw
+		}
+		END {
+			if (!done) print key "=" val
+		}
+	' "$_eff_file" >"$_eff_tmp"
+	mv -f -- "$_eff_tmp" "$_eff_file"
+}
+
+effects_mmsg_setoption() {
+	_eff_key=$1
+	_eff_value=$2
+	command -v mmsg >/dev/null 2>&1 || return 1
+	_eff_sock=$(find_mango_socket) || return 1
+	if MANGO_INSTANCE_SIGNATURE=$_eff_sock mmsg dispatch "setoption,$_eff_key,$_eff_value" >/dev/null 2>&1; then
+		return 0
+	fi
+	MANGO_INSTANCE_SIGNATURE=$_eff_sock mmsg -d "setoption,$_eff_key,$_eff_value" >/dev/null 2>&1
+}
+
+effects_bool() {
+	case $(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]') in
+	1 | true | yes | on | enabled) printf '1\n' ;;
+	*) printf '0\n' ;;
+	esac
+}
+
+effects_normalize_anim() {
+	case $(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]') in
+	slide | zoom | fade | none) printf '%s\n' "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" ;;
+	*) printf 'slide\n' ;;
+	esac
+}
+
+effects_status() {
+	effects_blur_layer=$(effects_bool "$(effects_read_key blur_layer 1)")
+	effects_shadows_raw=$(effects_bool "$(effects_read_key shadows 1)")
+	effects_layer_shadows_raw=$(effects_bool "$(effects_read_key layer_shadows 1)")
+	if [ "$effects_shadows_raw" = 1 ] || [ "$effects_layer_shadows_raw" = 1 ]; then
+		effects_shadows=1
+	else
+		effects_shadows=0
+	fi
+	effects_border_radius=$(effects_read_key border_radius 5)
+	if ! is_uint "$effects_border_radius"; then
+		effects_border_radius=5
+	fi
+	if [ "$effects_border_radius" -gt 15 ]; then
+		effects_border_radius=15
+	fi
+	effects_anim_open=$(effects_normalize_anim "$(effects_read_key animation_type_open slide)")
+	effects_anim_close=$(effects_normalize_anim "$(effects_read_key animation_type_close slide)")
+
+	printf 'effects-blur-layer\t%s\n' "$effects_blur_layer"
+	printf 'effects-shadows\t%s\n' "$effects_shadows"
+	printf 'effects-border-radius\t%s\n' "$effects_border_radius"
+	printf 'effects-anim-open\t%s\n' "$effects_anim_open"
+	printf 'effects-anim-close\t%s\n' "$effects_anim_close"
+	printf 'config_file\t%s\n' "$(effects_config_file)"
+}
+
+effects_set() {
+	effects_key=${1:-}
+	effects_value=${2:-}
+	case $effects_key in
+	blur_layer | shadows)
+		case $effects_value in
+		on | enable | enabled | 1) effects_value=1 ;;
+		off | disable | disabled | 0) effects_value=0 ;;
+		*)
+			printf 'usage: %s effects-set blur_layer|shadows|border_radius|animation_type_open|animation_type_close <value>\n' "$0" >&2
+			return 2
+			;;
+		esac
+		;;
+	border_radius)
+		if ! is_uint "$effects_value" || [ "$effects_value" -gt 15 ]; then
+			printf 'usage: %s effects-set border_radius <0-15>\n' "$0" >&2
+			return 2
+		fi
+		;;
+	animation_type_open | animation_type_close)
+		effects_value=$(effects_normalize_anim "$effects_value")
+		case $effects_value in
+		slide | zoom | fade | none) ;;
+		*)
+			printf 'usage: %s effects-set %s slide|zoom|fade|none\n' "$0" "$effects_key" >&2
+			return 2
+			;;
+		esac
+		;;
+	*)
+		printf 'usage: %s effects-set blur_layer|shadows|border_radius|animation_type_open|animation_type_close <value>\n' "$0" >&2
+		return 2
+		;;
+	esac
+
+	effects_live_ok=1
+	case $effects_key in
+	shadows)
+		if ! effects_mmsg_setoption shadows "$effects_value"; then
+			effects_live_ok=0
+		fi
+		if ! effects_mmsg_setoption layer_shadows "$effects_value"; then
+			effects_live_ok=0
+		fi
+		effects_patch_key shadows "$effects_value"
+		effects_patch_key layer_shadows "$effects_value"
+		;;
+	*)
+		if ! effects_mmsg_setoption "$effects_key" "$effects_value"; then
+			effects_live_ok=0
+		fi
+		effects_patch_key "$effects_key" "$effects_value"
+		;;
+	esac
+
+	printf 'effects-set\t%s\t%s\n' "$effects_key" "$effects_value"
+	printf 'effects-live\t%s\n' "$effects_live_ok"
+	effects_status
+}
+
 usage() {
-	printf 'usage: %s health|info|themes|theme-set <name>|keybinds|power-status|power-apply|power-dpms on|off|power-dpms-timeout <seconds>|power-lock on|off|power-lock-timeout <seconds>|action <name>\n' "$0" >&2
+	printf 'usage: %s health|info|themes|theme-set <name>|keybinds|power-status|power-apply|power-dpms on|off|power-dpms-timeout <seconds>|power-lock on|off|power-lock-timeout <seconds>|effects-status|effects-set <key> <value>|action <name>\n' "$0" >&2
 }
 
 case ${1:-} in
@@ -918,6 +1122,14 @@ power-lock-timeout)
 		exit 2
 	fi
 	power_set_lock_timeout "$2"
+	;;
+effects-status) effects_status ;;
+effects-set)
+	if [ $# -ne 3 ]; then
+		usage
+		exit 2
+	fi
+	effects_set "$2" "$3"
 	;;
 action)
 	if [ $# -ne 2 ]; then

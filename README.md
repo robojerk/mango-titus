@@ -63,7 +63,7 @@ Other useful flags:
 ./install.sh --replace-mango-config   # opt-in: also touch stock ~/.config/mango
 ```
 
-Ensure `~/.local/bin` is on your `PATH`. The installer installs `mango-titus-session` to `/usr/local/bin` so display managers find it.
+Ensure `~/.local/bin` is on your `PATH`. The installer appends a guarded snippet to `~/.bashrc` (and makes `~/.bash_profile` source it) so helpers like `mango-titus-cc` resolve in new terminals. It also installs `mango-titus-session` to `/usr/local/bin` so display managers find it.
 
 ### Starting mango-titus
 
@@ -179,6 +179,7 @@ mango-titus-check-deps
 | `install.sh` | Bootstrap for Arch, Fedora, and Debian/Ubuntu |
 | `config.conf`, `bind.conf`, `rule.conf`, … | mangowm session config → `~/.config/mango-titus/` |
 | `mango-titus.desktop` | Wayland session entry for display managers |
+| `applications/` | Extra XDG `.desktop` entries (e.g. Linutil) → `~/.local/share/applications/` |
 | `config/quickshell/` | Quickshell shell → `~/.config/mango-titus/quickshell/` |
 | `scripts/` | Session helpers (lock, wallpaper, screenshot, display, …) |
 | `scripts/helpers/` | Quickshell backends → `~/.local/share/mango-titus/scripts` (`mango-titus-*` on PATH) |

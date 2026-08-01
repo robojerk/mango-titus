@@ -13,12 +13,44 @@ import qs.network
 import qs.notifications
 import qs.panel
 import qs.power
+import qs.settings
 import qs.state
 
 pragma ComponentBehavior: Bound
 
 ShellRoot {
     id: root
+
+    property var selectedPanelWindow: null
+    readonly property var defaultPanelWindow: panelVariants.instances.length > 0
+        ? panelVariants.instances[0]
+        : null
+    readonly property var activePanelWindow: {
+        const selected = root.selectedPanelWindow;
+        if (selected && selected.screen)
+            return selected;
+        return root.defaultPanelWindow;
+    }
+    readonly property var activePanelScreen: activePanelWindow
+        ? activePanelWindow.screen
+        : (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
+
+    function selectPanelPopup(panel, popupId) {
+        if (!panel || !panel.screen)
+            return;
+
+        if (popupId !== "bluetooth")
+            bluetoothModel.close();
+        if (popupId !== "controlcenter")
+            controlCenterModel.close();
+        if (popupId !== "controls")
+            controlsModel.close();
+        if (popupId !== "network")
+            networkModel.close();
+        if (popupId !== "power")
+            powerMenuModel.close();
+        root.selectedPanelWindow = panel;
+    }
 
     WmState {
         id: wmState
@@ -62,21 +94,40 @@ ShellRoot {
         id: notificationModel
     }
 
+    BatteryModel {
+        id: batteryModel
+    }
+
+    SettingsModel {
+        id: settingsModel
+    }
+
     Component.onCompleted: {
         networkModel.refresh();
         controlsModel.refresh();
     }
 
-    Bar {
-        id: panelWindow
+    Variants {
+        id: panelVariants
 
-        state: wmState
-        clock: clock
-        networkModel: networkModel
-        controlsModel: controlsModel
-        bluetoothModel: bluetoothModel
-        controlCenterModel: controlCenterModel
-        powerMenuModel: powerMenuModel
+        model: Quickshell.screens
+
+        Bar {
+            required property var modelData
+
+            screen: modelData
+            state: wmState
+            clock: clock
+            networkModel: networkModel
+            controlsModel: controlsModel
+            bluetoothModel: bluetoothModel
+            controlCenterModel: controlCenterModel
+            powerMenuModel: powerMenuModel
+            batteryModel: batteryModel
+            // Keep a single tray host to avoid duplicate StatusNotifier items.
+            showTray: Quickshell.screens.length > 0 && modelData === Quickshell.screens[0]
+            onPopupRequested: (panel, popupId) => root.selectPanelPopup(panel, popupId)
+        }
     }
 
     IpcBridge {
@@ -87,13 +138,14 @@ ShellRoot {
         notificationModel: notificationModel
         controlCenterModel: controlCenterModel
         systemHealthModel: systemHealthModel
-        panelWindow: panelWindow
+        settingsModel: settingsModel
+        panelWindow: root.activePanelWindow
     }
 
     // Keep toasts eager so the first notification is not delayed by Loader.
     NotificationPopupWindow {
         notificationModel: notificationModel
-        panelWindow: panelWindow
+        panelWindow: root.defaultPanelWindow
     }
 
     LazyLoader {
@@ -109,7 +161,7 @@ ShellRoot {
 
         component: PowerMenuWindow {
             powerMenuModel: powerMenuModel
-            panelWindow: panelWindow
+            panelWindow: root.activePanelWindow
         }
     }
 
@@ -118,7 +170,7 @@ ShellRoot {
 
         component: NetworkWindow {
             networkModel: networkModel
-            panelWindow: panelWindow
+            panelWindow: root.activePanelWindow
         }
     }
 
@@ -135,7 +187,7 @@ ShellRoot {
 
         component: ControlsWindow {
             controlsModel: controlsModel
-            panelWindow: panelWindow
+            panelWindow: root.activePanelWindow
         }
     }
 
@@ -144,7 +196,7 @@ ShellRoot {
 
         component: BluetoothWindow {
             bluetoothModel: bluetoothModel
-            panelWindow: panelWindow
+            panelWindow: root.activePanelWindow
         }
     }
 
@@ -153,9 +205,19 @@ ShellRoot {
 
         component: ControlCenterWindow {
             controlCenterModel: controlCenterModel
-            panelWindow: panelWindow
+            panelWindow: root.activePanelWindow
             powerMenuModel: powerMenuModel
             healthModel: systemHealthModel
+            settingsModel: settingsModel
+            launcherModel: launcherModel
+        }
+    }
+
+    LazyLoader {
+        active: settingsModel.visible
+
+        component: SettingsWindow {
+            settingsModel: settingsModel
         }
     }
 
@@ -172,7 +234,7 @@ ShellRoot {
 
         component: SystemHealthWindow {
             healthModel: systemHealthModel
-            screen: systemHealthModel.targetScreen ? systemHealthModel.targetScreen : panelWindow.screen
+            screen: systemHealthModel.targetScreen ? systemHealthModel.targetScreen : root.activePanelScreen
         }
     }
 }

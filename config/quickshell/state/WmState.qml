@@ -7,9 +7,14 @@ Scope {
 
     property int currentWorkspace: 0
     property var workspaceNames: ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+    property var occupiedWorkspaces: [false, false, false, false, false, false, false, false, false]
     property string activeWindowTitle: qsTr("Desktop")
     property string statusText: ""
     property var statusSegments: []
+
+    function workspaceOccupied(index) {
+        return index >= 0 && index < root.occupiedWorkspaces.length && root.occupiedWorkspaces[index] === true;
+    }
 
     function parseState(text) {
         const lines = text.trim().split("\n");
@@ -31,6 +36,13 @@ Scope {
                 root.currentWorkspace = isNaN(parsed) ? 0 : Math.max(0, parsed);
             } else if (key === "names") {
                 root.workspaceNames = value.length > 0 ? value.split("|") : [];
+            } else if (key === "occupied") {
+                const flags = value.length > 0 ? value.split("|") : [];
+                const next = [];
+                for (let i = 0; i < root.workspaceNames.length; i++) {
+                    next.push(flags.length > i && (flags[i] === "1" || flags[i] === "true"));
+                }
+                root.occupiedWorkspaces = next;
             } else if (key === "title") {
                 // Ignore IPC/helper JSON errors (e.g. {"error":"unknown command"}).
                 const bad = value.length === 0 || value.indexOf("{\"error\"") === 0;

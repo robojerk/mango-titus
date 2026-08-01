@@ -9,7 +9,7 @@ PopupWindow {
     id: root
 
     required property NotificationModel notificationModel
-    required property PanelWindow panelWindow
+    required property var panelWindow
 
     readonly property int popupWidth: 380
     readonly property int edgeMargin: Theme.rowSpacing
@@ -18,7 +18,7 @@ PopupWindow {
     implicitWidth: popupWidth
     implicitHeight: notificationsColumn.implicitHeight + 24
     anchor.window: panelWindow
-    anchor.rect.x: Math.max(edgeMargin, panelWindow.width - popupWidth - edgeMargin)
+    anchor.rect.x: Math.max(edgeMargin, (panelWindow ? panelWindow.width : 0) - popupWidth - edgeMargin)
     anchor.rect.y: Theme.panelHeight
     color: Theme.transparent
 

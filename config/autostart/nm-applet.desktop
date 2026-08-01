@@ -1,0 +1,8 @@
+# Hidden — mango-titus uses Quickshell NET pill instead.
+# On X11/dwm, nm-applet often used XEmbed and did not appear in the QS tray;
+# on Wayland it registers StatusNotifier and duplicates the NET control.
+[Desktop Entry]
+Type=Application
+Name=NetworkManager Applet
+Exec=nm-applet
+Hidden=true

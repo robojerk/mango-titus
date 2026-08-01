@@ -9,7 +9,7 @@ Rectangle {
 
     implicitHeight: Theme.pillHeight
     color: active ? Theme.surfaceActive : (hovered ? Theme.surfaceHover : Theme.surface)
-    border.color: active ? Theme.accent : Theme.border
+    border.color: active ? Theme.accent : (hovered ? Theme.borderStrong : Theme.border)
     border.width: Theme.pillBorderWidth
     radius: Theme.pillRadius
 
@@ -20,4 +20,6 @@ Rectangle {
     Behavior on border.color {
         ColorAnimation { duration: Theme.animationNormal }
     }
+
+    PillShadow { cornerRadius: root.radius }
 }

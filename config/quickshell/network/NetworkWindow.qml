@@ -5,42 +5,35 @@ import qs.core
 
 pragma ComponentBehavior: Bound
 
-PopupWindow {
+ClickAwayPopup {
     id: root
 
     required property NetworkModel networkModel
-    required property PanelWindow panelWindow
+    required property var panelWindow
 
-    readonly property int popupWidth: 620
-    readonly property int popupHeight: 680
+    readonly property int cardWidth: 620
+    readonly property int cardHeight: 680
     readonly property int edgeMargin: Theme.rowSpacing
 
-    visible: networkModel.visible
-    implicitWidth: popupWidth
-    implicitHeight: popupHeight
-    anchor.window: panelWindow
-    anchor.rect.x: Math.max(edgeMargin, panelWindow.width - popupWidth - edgeMargin)
-    anchor.rect.y: Theme.panelHeight
-    grabFocus: true
-    color: Theme.transparent
+    visible: panelWindow !== null && panelWindow.screen !== null
+        && networkModel.visible && !networkModel.wifiPasswordPromptVisible
+    grabFocus: !networkModel.wifiPasswordPromptVisible
+    targetWindow: panelWindow
+    popupWidth: cardWidth
+    popupHeight: cardHeight
+    popupX: panelWindow ? Math.max(edgeMargin, panelWindow.width - cardWidth - edgeMargin) : edgeMargin
+    popupY: Theme.panelHeight
+    onDismissed: networkModel.close()
 
     onVisibleChanged: {
         if (visible) {
-            if (wifiPasswordInput.text !== root.networkModel.wifiPassword) {
-                wifiPasswordInput.text = root.networkModel.wifiPassword;
-            }
-        } else {
+            Qt.callLater(function() {
+                if (root.visible && content) {
+                    content.forceActiveFocus();
+                }
+            });
+        } else if (!root.networkModel.wifiPasswordPromptVisible) {
             root.networkModel.close();
-        }
-    }
-
-    Connections {
-        target: root.networkModel
-
-        function onWifiPasswordChanged() {
-            if (wifiPasswordInput.text !== root.networkModel.wifiPassword) {
-                wifiPasswordInput.text = root.networkModel.wifiPassword;
-            }
         }
     }
 
@@ -49,16 +42,22 @@ PopupWindow {
 
         anchors.fill: parent
         focus: true
+        enabled: !root.networkModel.wifiPasswordPromptVisible
 
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
-                root.networkModel.close();
+                if (root.networkModel.wifiPasswordPromptVisible) {
+                    root.networkModel.cancelWifiPasswordPrompt();
+                } else {
+                    root.networkModel.close();
+                }
                 event.accepted = true;
             }
         }
 
         ColumnLayout {
             anchors.fill: parent
+            enabled: !root.networkModel.wifiPasswordPromptVisible
             spacing: Theme.popupSpacing
 
             RowLayout {
@@ -176,63 +175,6 @@ PopupWindow {
                 textFormat: Text.PlainText
             }
 
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.networkModel.selectedWifi && root.networkModel.selectedWifi.secured ? 44 : 0
-                visible: root.networkModel.selectedWifi && root.networkModel.selectedWifi.secured
-                color: Theme.surface
-                radius: Theme.radius
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.rowSpacing
-                    anchors.rightMargin: Theme.rowSpacing
-                    spacing: Theme.rowSpacing
-
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        TextInput {
-                            id: wifiPasswordInput
-
-                            anchors.fill: parent
-                            echoMode: TextInput.Password
-                            color: Theme.textStrong
-                            selectionColor: Theme.accent
-                            selectedTextColor: Theme.accentText
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.inputFontSize
-                            clip: true
-                            verticalAlignment: TextInput.AlignVCenter
-                            enabled: !root.networkModel.busy
-
-                            onTextEdited: root.networkModel.wifiPassword = text
-                            onAccepted: root.networkModel.connectSelectedWifi()
-                        }
-
-                        Text {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: wifiPasswordInput.text.length === 0
-                            text: qsTr("Password")
-                            color: Theme.placeholder
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.inputFontSize
-                            textFormat: Text.PlainText
-                        }
-                    }
-
-                    ShellButton {
-                        Layout.preferredWidth: implicitWidth
-                        Layout.preferredHeight: Theme.buttonHeight
-                        label: qsTr("Connect")
-                        enabled: !root.networkModel.busy
-                        onActivated: root.networkModel.connectSelectedWifi()
-                    }
-                }
-            }
-
             SectionLabel {
                 label: qsTr("Saved")
             }
@@ -272,6 +214,173 @@ PopupWindow {
                 label: qsTr("Edit Connections")
                 compact: false
                 onActivated: root.networkModel.openEditor()
+            }
+        }
+    }
+
+    FloatingWindow {
+        id: passwordPrompt
+
+        property bool revealPassword: false
+
+        title: qsTr("Wi-Fi password")
+        screen: root.panelWindow ? root.panelWindow.screen : null
+        visible: root.networkModel.wifiPasswordPromptVisible
+        implicitWidth: 440
+        implicitHeight: 210
+        color: Theme.transparent
+
+        onClosed: root.networkModel.cancelWifiPasswordPrompt()
+
+        onVisibleChanged: {
+            if (visible) {
+                revealPassword = false;
+                Qt.callLater(function() {
+                    wifiPasswordInput.forceActiveFocus();
+                });
+            } else if (root.visible) {
+                Qt.callLater(function() {
+                    content.forceActiveFocus();
+                });
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            focus: true
+            color: Theme.surface
+            border.color: Theme.accent
+            border.width: 1
+            radius: Theme.radius
+
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Escape) {
+                    root.networkModel.cancelWifiPasswordPrompt();
+                    event.accepted = true;
+                }
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: Theme.sectionSpacing
+                spacing: Theme.popupSpacing
+
+                Text {
+                    Layout.fillWidth: true
+                    text: {
+                        const network = root.networkModel.selectedWifi;
+                        return network ? qsTr("Connect to %1").arg(network.ssid) : qsTr("Connect to Wi-Fi");
+                    }
+                    color: Theme.textStrong
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.titleFontSize
+                    font.bold: true
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("Enter the network password.")
+                    color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.smallFontSize
+                    textFormat: Text.PlainText
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    spacing: Theme.rowSpacing
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        color: Theme.bg
+                        border.color: wifiPasswordInput.activeFocus ? Theme.accent : Theme.border
+                        border.width: 1
+                        radius: Theme.radius
+
+                        TextInput {
+                            id: wifiPasswordInput
+
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.rowSpacing
+                            anchors.rightMargin: Theme.rowSpacing
+                            text: root.networkModel.wifiPassword
+                            echoMode: passwordPrompt.revealPassword ? TextInput.Normal : TextInput.Password
+                            color: Theme.textStrong
+                            selectionColor: Theme.accent
+                            selectedTextColor: Theme.accentText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.inputFontSize
+                            clip: true
+                            verticalAlignment: TextInput.AlignVCenter
+                            enabled: !root.networkModel.busy
+
+                            onTextChanged: root.networkModel.wifiPassword = text
+                            Keys.onPressed: function(event) {
+                                if (event.key === Qt.Key_Escape) {
+                                    root.networkModel.cancelWifiPasswordPrompt();
+                                    event.accepted = true;
+                                }
+                            }
+                            onAccepted: {
+                                if (text.length > 0) {
+                                    root.networkModel.connectSelectedWifi();
+                                }
+                            }
+                        }
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.rowSpacing
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: wifiPasswordInput.text.length === 0
+                            text: qsTr("Password")
+                            color: Theme.placeholder
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.inputFontSize
+                            textFormat: Text.PlainText
+                        }
+                    }
+
+                    ShellButton {
+                        Layout.preferredWidth: 62
+                        Layout.fillHeight: true
+                        label: passwordPrompt.revealPassword ? qsTr("Hide") : qsTr("Show")
+                        enabled: !root.networkModel.busy
+                        onActivated: {
+                            passwordPrompt.revealPassword = !passwordPrompt.revealPassword;
+                            wifiPasswordInput.forceActiveFocus();
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.rowSpacing
+
+                    Item { Layout.fillWidth: true }
+
+                    ShellButton {
+                        Layout.preferredWidth: implicitWidth
+                        Layout.preferredHeight: Theme.buttonHeight
+                        label: qsTr("Cancel")
+                        enabled: !root.networkModel.busy
+                        onActivated: root.networkModel.cancelWifiPasswordPrompt()
+                    }
+
+                    ShellButton {
+                        Layout.preferredWidth: implicitWidth
+                        Layout.preferredHeight: Theme.buttonHeight
+                        label: qsTr("Connect")
+                        enabled: !root.networkModel.busy && wifiPasswordInput.text.length > 0
+                        onActivated: root.networkModel.connectSelectedWifi()
+                    }
+                }
             }
         }
     }

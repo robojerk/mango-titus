@@ -94,6 +94,11 @@ check_cmd pactl 0
 check_cmd flameshot 0
 check_cmd wl-copy 0
 check_cmd cliphist 0
+check_cmd linutil 0
+emit ""
+
+emit "Settings (optional phase 1):"
+check_cmd mango-titus-settings-provider 0
 emit ""
 
 emit "Portals (screenshots / screencast):"

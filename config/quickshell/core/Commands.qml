@@ -61,4 +61,8 @@ Singleton {
     function systemHealthHelperCommand(action, args) {
         return helperCommand("mango-titus-health", action, args, true);
     }
+
+    function settingsProviderCommand(action, args) {
+        return helperCommand("mango-titus-settings-provider", action, args, true);
+    }
 }
